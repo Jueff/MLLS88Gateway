@@ -1,0 +1,41 @@
+; SPDX-FileCopyrightText: 2025-2026 Juergen Winkler <MobaLedLib@gmx.at>
+; SPDX-License-Identifier: LGPL-2.1-or-later
+; PIO-Programme für das S88Gateway
+;
+; Nach Änderungen an dieser Datei muss S88Input.pio.h neu erzeugt werden (PlatformIO macht das nicht):
+;   pioasm.exe -o c-sdk S88Input.pio S88Input.pio.h
+; pioasm liegt z.B. in Arduino15\packages\rp2040\tools\pqt-pioasm
+
+; ---------------------------------------------------------------------------
+; S88-Eingang (passives Mitlesen)
+;   IN-Basis = S88 Data (GPIO 11), Pin 1 relativ dazu = S88 Clock (GPIO 12)
+;   Pro Clock-Impuls wird genau 1 Bit abgetastet und als eigenes Wort in den RX-FIFO
+;   geschoben (Autopush-Schwelle = 1). Ein DMA-Kanal sammelt die Worte. Aus der Anzahl
+;   der übertragenen Worte ergibt sich die exakte Bitanzahl des Frames.
+; ---------------------------------------------------------------------------
+.program s88_input
+.wrap_target
+    wait 1 pin 1        ; Warte auf Clock HIGH
+    set x, 28           ; Verzögerungsschleife für ca. 15us (Takt 2 MHz)
+delay_loop:
+    jmp x--, delay_loop
+    in pins, 1          ; Datenbit abtasten
+    wait 0 pin 1        ; Warte auf Clock LOW
+.wrap
+
+; ---------------------------------------------------------------------------
+; KEY-Ausgang: bildet die Tasten-Platine mit 4017 nach (Master ist die CPU)
+;   IN-Basis = KEY Clock (GPIO 1), OUT-Pin = KEY Button-Daten (GPIO 3)
+;
+;   CPU:  Reset=1 -> Reset=0 und Kanal 0 lesen, Clock 1->0 (kurzer Low-Impuls) lesen, Clock ->1
+;   4017: schaltet mit der STEIGENDEN Clock-Flanke auf den nächsten Kanal.
+;   Deshalb: Kanal 0 sofort nach dem Start, danach jedes weitere Bit mit der steigenden Flanke.
+;   Der Wert bleibt damit einen ganzen Tick stabil, bevor die CPU ihn liest.
+; ---------------------------------------------------------------------------
+.program key_output
+    out pins, 1         ; Kanal 0 (sofort nach Reset)
+.wrap_target
+    wait 1 pin 0        ; Clock HIGH: 4017 schaltet weiter -> nächstes Bit ausgeben
+    out pins, 1
+    wait 0 pin 0        ; Clock-Low-Impuls der CPU abwarten
+.wrap

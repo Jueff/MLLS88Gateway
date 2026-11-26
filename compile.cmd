@@ -1,0 +1,1 @@
+pio run -t upload -e S88Gateway --upload-port COM19
