@@ -1,0 +1,71 @@
+name: Build firmware
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # nur fuer das Release bei Tags
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Read version from platformio.ini
+        id: ver
+        run: |
+          VER=$(sed -n 's/.*-DAPP_VERSION=\([0-9.]*\).*/\1/p' platformio.ini | head -n1)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION = $VER"
+
+      - name: Check tag matches APP_VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v${{ steps.ver.outputs.version }}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} passt nicht zu APP_VERSION ${{ steps.ver.outputs.version }}"
+            exit 1
+          fi
+
+      - name: Build
+        run: pio run -e S88Gateway
+
+      - name: Show result
+        run: ls -l firmware
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: S88Gateway-V${{ steps.ver.outputs.version }}
+          path: |
+            firmware/S88Gateway-V${{ steps.ver.outputs.version }}.zip
+            firmware/S88Gateway-V${{ steps.ver.outputs.version }}.uf2
+            firmware/S88Gateway-V${{ steps.ver.outputs.version }}.desc
+          if-no-files-found: error
+
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "firmware/S88Gateway-V${{ steps.ver.outputs.version }}.zip" \
+            --title "S88Gateway ${GITHUB_REF_NAME}" --generate-notes
