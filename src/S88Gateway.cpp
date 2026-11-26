@@ -44,6 +44,7 @@ const int PIN_KEY_CLKOUT    = 2;    // Ausgang zum nächsten Modul (Kaskade noch
 const int PIN_KEY_DATA      = 3;    // Ausgang (Puffer 74HCT125 + Diode -> BUTTON)
 const int PIN_KEY_OE        = 4;    // Ausgang, Enable des Datenpuffers, LOW = aktiv
 const int PIN_NEOPIXEL      = 16;   // WS2812 auf dem RP2040-Modul
+const int PIN_LED_EXT       = 5;    // zwei WS2812 (LED1, LED2)
 
 // Die HCPL-2631 sind (laut 6N137-Familie) invertierend: S88-Signal HIGH -> GPIO LOW.
 // 1 = Platine mit Optokopplern, 0 = Testaufbau ohne Optokoppler
@@ -70,13 +71,14 @@ const int OPTION_PIN_COUNT = 5;
 // --- Statusanzeige: eine WS2812 (GP16) ueber MobaLedLib/FastLED, Muster als Pattern ---
 // Jedes Muster hat 3 Kanaele (R, G, B) mit 1 Bit je Kanal. Ein Schritt = 3 Bits, Bits LSB zuerst.
 //   Startsignal       : blau  pink  pink                       (einmal, beim Einschalten)
-//   kein S88-Signal   : rot  Pause  blau  Pause (lange Pause)
-//   kein MLL-Signal   : rot  Pause  pink  Pause (lange Pause)
-//   gar kein Signal   : rot  Pause  rot   Pause (lange Pause)
-//   Identifikation    : gelb weiss blau                        (~MLLIDENT 1, wie beim PicoServo)
+//   kein S88-Signal   : LED1 rot, LED2 blau im Wechsel
+//   kein MLL-Signal   : LED1 rot, LED2 pink im Wechsel
+//   gar kein Signal   : LED1 rot, LED2 rot im Wechsel
+//   Identifikation    : gelb weiss blau                        (~MLLIDENT 1; waehrenddessen kein anderes Signal)
+// Die Pattern in MobaLedLib_Configuration() sind vom Autor festgelegt und werden nicht ohne Auftrag geaendert.
 //   alles in Ordnung  : LED aus
 // "pink" ist hier Rot+Blau (Magenta), mehr gibt ein Bit je Kanal nicht her.
-const int      NUM_LEDS         = 1;
+const int      NUM_LEDS         = 3;        // LED auf dem Modul (GP16) + LED1 und LED2 an GP5; 
 const uint8_t  HB_INPUT         = 0;        // erster MobaLedLib-Eingangskanal
 const uint8_t  MAX_BRIGHT       = 20;
 const uint32_t STEP_MS          = 300;      // Dauer eines Schrittes der Fehlermuster
@@ -99,13 +101,32 @@ CRGB leds[NUM_LEDS];
 
 MobaLedLib_Configuration()
 {
-    // NStru: 0 = 24 Bit (8 Schritte), 192 = 18 Bit (6 Schritte), 224 = 9 Bit; je 1 Bit pro Kanal, Startkanal 0
+    // NStru: 0 = 24 Bit (8 Schritte), 128 = 12 Bit (4 Schritte), 224 = 9 Bit (3 Schritte); je 1 Bit pro Kanal, Startkanal 0
     // Das Startmuster ist laenger (2400 ms) als seine Anzeigezeit (1900 ms), damit es nicht von vorn beginnt (blaues Flackern)
-    PatternT1(0,   0, HB_INPUT + SIG_STARTUP,   3, 0, MAX_BRIGHT, 0, PM_NORMAL, 300, 68, 81, 0)  // blau, aus, pink, aus, pink, aus, aus, aus (8 Schritte)
-    PatternT1(0, 192, HB_INPUT + SIG_NO_S88,    3, 0, MAX_BRIGHT, 0, PM_NORMAL, 300,  1,  1, 0)  // rot, aus, blau, aus, aus, aus
-    PatternT1(0, 192, HB_INPUT + SIG_NO_MLL,    3, 0, MAX_BRIGHT, 0, PM_NORMAL, 300, 65,  1, 0)  // rot, aus, pink, aus, aus, aus
-    PatternT1(0, 192, HB_INPUT + SIG_NO_SIGNAL, 3, 0, MAX_BRIGHT, 0, PM_NORMAL, 300, 65,  0, 0)  // rot, aus, rot, aus, aus, aus
-    PatternT1(0, 224, HB_INPUT + SIG_IDENTITY,  3, 0, MAX_BRIGHT, 0, PM_NORMAL, 500, 59,  1)     // gelb, weiss, blau
+    // Startsignal: gleichzeitig auf LED1 und LED2 (blau, aus, pink, aus, pink, aus, aus, aus)
+    PatternT1(0,  64, HB_INPUT + SIG_STARTUP,   3, 0, MAX_BRIGHT, 0, PM_NORMAL, 500, 44,  1)
+    // Fehlerzustaende (Patterns vom Autor, 6 Kanaele = LED1 und LED2, 2 Schritte je 500 ms, sofort wieder von vorn)
+    // kein S88-Signal: LED1 rot, LED2 blau im Wechsel
+    PatternT1(0, 128, HB_INPUT + SIG_NO_S88,    3, 0, MAX_BRIGHT, 0, PM_NORMAL, 500,  1,  1)
+    // kein MLL-Signal: LED1 rot, LED2 pink im Wechsel
+    PatternT1(0, 128, HB_INPUT + SIG_NO_MLL,    3, 0, MAX_BRIGHT, 0, PM_NORMAL, 500, 65,  1)
+    // gar kein Signal: LED1 rot, LED2 rot im Wechsel
+    PatternT1(0, 128, HB_INPUT + SIG_NO_SIGNAL, 3, 0, MAX_BRIGHT, 0, PM_NORMAL, 500, 65,  0)
+    // Identifikation: gelb, weiss, blau (hat Vorrang vor allen anderen Signalen)
+    PatternT1(0, 224, HB_INPUT + SIG_IDENTITY,  3, 0, MAX_BRIGHT, 0, PM_NORMAL, 500, 59,  1)
+  
+    // LED1 und LED2 an GPIO5
+    PatternT1(1,   0, HB_INPUT + SIG_STARTUP,   6, 0, MAX_BRIGHT, 0, PM_NORMAL, 500,  4, 74, 0, 0)
+    // Fehlerzustaende (Patterns vom Autor, 6 Kanaele = LED1 und LED2, 2 Schritte je 500 ms, sofort wieder von vorn)
+    // kein S88-Signal: LED1 rot, LED2 blau im Wechsel
+    PatternT1(1, 128, HB_INPUT + SIG_NO_S88,    6, 0, MAX_BRIGHT, 0, PM_NORMAL, 500,  1,  8)
+    // kein MLL-Signal: LED1 rot, LED2 pink im Wechsel
+    PatternT1(1, 128, HB_INPUT + SIG_NO_MLL,    6, 0, MAX_BRIGHT, 0, PM_NORMAL, 500,  1, 10)
+    // gar kein Signal: LED1 rot, LED2 rot im Wechsel
+    PatternT1(1, 128, HB_INPUT + SIG_NO_SIGNAL, 6, 0, MAX_BRIGHT, 0, PM_NORMAL, 500,  1,  2)
+    // Identifikation: gelb, weiss, blau (hat Vorrang vor allen anderen Signalen)
+    PatternT1(1, 128, HB_INPUT + SIG_IDENTITY,  6, 0, MAX_BRIGHT, 0, PM_NORMAL, 500,  3, 78, 96, 7, 8)
+
     EndCfg // End of the configuration
 };
 MobaLedLib_Create(leds);   // MobaLedLib-Instanz
@@ -355,7 +376,8 @@ void setup()
     Serial.begin(115200);
 
     // Erst FastLED starten (belegt selbst PIO/DMA), dann freie State-Machines belegen (pio_claim_unused_sm)
-    FastLED.addLeds<NEOPIXEL, PIN_NEOPIXEL>(leds, NUM_LEDS);
+    FastLED.addLeds<NEOPIXEL, PIN_NEOPIXEL>(leds, 1);          // LED auf dem Modul zeigt LED1
+    FastLED.addLeds<NEOPIXEL, PIN_LED_EXT>(leds+1, 2);         // zwei LEDs an GP5: LED1 und LED2
     FastLED.setDither(DISABLE_DITHER);       // keine leicht veraenderten Helligkeitswerte senden
     setSignal(SIG_STARTUP);
     startupSignalEnd = millis() + STARTUP_SIGNAL_DURATION + STARTUP_PAUSE;
@@ -474,19 +496,22 @@ void loop()
 
     // Statusanzeige: Startsignal, Identifikation, Fehlermuster, sonst LED aus
     MllIdentUpdate();
-    if (startupSignalEnd != 0) {
+    if (mllIdentActive) {
+        startupSignalEnd = 0;                    // Identifikation hat Vorrang vor allem, auch vor dem Startsignal
+        setSignal(SIG_IDENTITY);
+    }
+    else if (startupSignalEnd != 0) {
         int32_t remaining = (int32_t)(startupSignalEnd - now);   // Rest bis zum Ende von Startsignal + Pause
         if (remaining <= 0)                              startupSignalEnd = 0;
         else if (remaining > (int32_t)STARTUP_PAUSE)     setSignal(SIG_STARTUP);
         else                                             setSignal(SIG_OFF);   // Pause, damit das Startsignal sich vom Fehlerblinken abhebt
     }
-    if (startupSignalEnd == 0) {
+    if (!mllIdentActive && startupSignalEnd == 0) {
         uint32_t us = time_us_32();
         uint32_t s88Last = dbgS88LastLoadUs, keyLast = dbgKeyLastResetUs;
         bool s88Ok = s88Last != 0 && (us - s88Last) < S88_TIMEOUT_US;
         bool keyOk = keyLast != 0 && (us - keyLast) < KEY_TIMEOUT_US;
-        if (mllIdentActive)       setSignal(SIG_IDENTITY);
-        else if (!s88Ok && !keyOk) setSignal(SIG_NO_SIGNAL);
+        if (!s88Ok && !keyOk)     setSignal(SIG_NO_SIGNAL);
         else if (!s88Ok)          setSignal(SIG_NO_S88);
         else if (!keyOk)          setSignal(SIG_NO_MLL);
         else                      setSignal(SIG_OFF);
