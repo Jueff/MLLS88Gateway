@@ -44,6 +44,7 @@ After changes of `src/S88Input.pio` regenerate the header: `pioasm.exe -o c-sdk 
 | Version | Change |
 |---|---|
 | 0.1 | first versioned release: identity, type/version, FastLED status patterns, firmware zip |
+| 0.5 | identity has priority over all status signals, identity timeout fix, second LED chain on GPIO5, user-defined LED patterns, latch against lost S88 messages |
 
 ---
 
